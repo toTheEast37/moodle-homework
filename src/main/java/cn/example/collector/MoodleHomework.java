@@ -104,7 +104,21 @@ public class MoodleHomework {
         page.navigate(CourseCatalog.SITE + "/login/index.php",
                 new Page.NavigateOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
         Locator ssoLink = page.locator("#ssobtn");
-        ssoLink.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE));
+        try {
+            ssoLink.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE));
+        } catch (PlaywrightException e) {
+            // 学校在 Moodle 前部署了 F5 BIG-IP APM 接入网关：校外 IP 未过 APM 认证时请求到不了
+            // Moodle，会被重定向到 /my.policy 并踢到 /my.logout.php3?errorcode=19。此时登录页
+            // 的 #ssobtn 永远不会渲染，这里报环境问题而不是程序问题，避免误导排查方向。
+            String url = page.url();
+            if (url.contains("/my.policy") || url.contains("/my.logout.php3")) {
+                throw new IllegalStateException(
+                        "砺儒云登录页被学校 F5 BIG-IP APM 接入网关拦截（当前 URL：" + url
+                                + "）。这是校外出口 IP 未通过学校接入认证策略的环境问题，非程序故障；"
+                                + "通常学校侧恢复策略后自行恢复，重试采集即可。");
+            }
+            throw e;
+        }
         ssoLink.click();
         page.waitForFunction("() => location.hostname === 'sso.scnu.edu.cn' && document.readyState !== 'loading'", null,
                 new Page.WaitForFunctionOptions().setTimeout(60_000));
